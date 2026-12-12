@@ -61,7 +61,7 @@ create policy "Members read conversations"
 on public.conversations for select to authenticated
 using (exists (
   select 1 from public.conversation_members cm
-  where cm.conversation_id = id and cm.user_id = auth.uid()
+  where cm.conversation_id = conversations.id and cm.user_id = auth.uid()
 ));
 
 drop policy if exists "Signed-in users create conversations" on public.conversations;
@@ -74,7 +74,7 @@ create policy "Members read membership"
 on public.conversation_members for select to authenticated
 using (exists (
   select 1 from public.conversation_members mine
-  where mine.conversation_id = conversation_id and mine.user_id = auth.uid()
+  where mine.conversation_id = conversation_members.conversation_id and mine.user_id = auth.uid()
 ));
 
 drop policy if exists "Creator adds conversation members" on public.conversation_members;
@@ -82,7 +82,7 @@ create policy "Creator adds conversation members"
 on public.conversation_members for insert to authenticated
 with check (exists (
   select 1 from public.conversations c
-  where c.id = conversation_id and c.created_by = auth.uid()
+  where c.id = conversation_members.conversation_id and c.created_by = auth.uid()
 ));
 
 drop policy if exists "Members read messages" on public.messages;
@@ -90,7 +90,7 @@ create policy "Members read messages"
 on public.messages for select to authenticated
 using (exists (
   select 1 from public.conversation_members cm
-  where cm.conversation_id = conversation_id and cm.user_id = auth.uid()
+  where cm.conversation_id = messages.conversation_id and cm.user_id = auth.uid()
 ));
 
 drop policy if exists "Members send messages as themselves" on public.messages;
