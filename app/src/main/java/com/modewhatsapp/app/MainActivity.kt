@@ -71,10 +71,10 @@ class MainActivity : Activity() {
         panel.addView(emailInput, match())
         val otp = EditText(this).apply { hint = "6-digit email verification code"; inputType = android.text.InputType.TYPE_CLASS_NUMBER; filters = arrayOf(android.text.InputFilter.LengthFilter(6)); setSingleLine(true); visibility = View.GONE }
         panel.addView(otp, match())
-        val send = Button(this).apply { text = "Send email code" }
+        val send = Button(this).apply { text = "Send sign-in link" }
         val verify = Button(this).apply { text = "Verify and sign in"; visibility = View.GONE }
         panel.addView(send, match()); panel.addView(verify, match())
-        val status = TextView(this).apply { text = "A one-time code will be sent to your email inbox. Check Spam if needed."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
+        val status = TextView(this).apply { text = "A sign-in link will be sent to your email. Open it on this phone to sign in."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
         panel.addView(status, match())
         send.setOnClickListener {
             val address = emailInput.text.toString().trim().lowercase()
@@ -84,8 +84,8 @@ class MainActivity : Activity() {
                 val result = apiRequest("/auth/v1/otp?redirect_to=" + Uri.encode("modewhatsapp://login-callback"), "POST", JSONObject().put("email", address).put("create_user", true).toString(), null)
                 runOnUiThread {
                     send.isEnabled = true
-                    if (result.first in 200..299) { otp.visibility = View.GONE; verify.visibility = View.GONE; send.text = "Resend sign-in email"; status.text = "Open the Supabase email and tap Sign in. It should return to Mode WhatsApp." }
-                    else status.text = "Could not send email code: ${result.second}"
+                    if (result.first in 200..299) { otp.visibility = View.GONE; verify.visibility = View.GONE; send.text = "Resend sign-in link"; status.text = "Email sent. Open the message on this phone and tap Sign in. The link should return to Mode WhatsApp." }
+                    else status.text = "Could not send sign-in link: ${result.second}"
                 }
             }.start()
         }
