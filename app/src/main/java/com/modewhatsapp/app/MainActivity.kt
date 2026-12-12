@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -16,119 +17,134 @@ import android.widget.Toast
 
 class MainActivity : Activity() {
     private val green = Color.rgb(18, 140, 126)
-    private val dark = Color.rgb(28, 45, 42)
+    private val ink = Color.rgb(32, 48, 45)
     private lateinit var phoneInput: EditText
     private lateinit var messageInput: EditText
+    private lateinit var root: LinearLayout
+    private var darkMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        darkMode = getPreferences(0).getBoolean("dark_mode", false)
+        buildScreen()
+    }
 
-        val content = LinearLayout(this).apply {
+    private fun buildScreen() {
+        val bg = if (darkMode) Color.rgb(18, 27, 25) else Color.rgb(244, 248, 246)
+        val fg = if (darkMode) Color.WHITE else ink
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 28, 22, 28)
-            setBackgroundColor(Color.rgb(244, 248, 246))
+            setPadding(dp(20), dp(22), dp(20), dp(28))
+            setBackgroundColor(bg)
         }
 
-        val heading = TextView(this).apply {
-            text = "Mode WhatsApp"
-            textSize = 28f
-            setTextColor(green)
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 4)
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        content.addView(heading, matchWrap())
-
-        val intro = TextView(this).apply {
-            text = "Simple tools for your WhatsApp"
-            textSize = 15f
-            setTextColor(dark)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 22)
-        }
-        content.addView(intro, matchWrap())
-
-        addSection(content, "Open WhatsApp")
-        addAction(content, "Open WhatsApp", "com.whatsapp")
-        addAction(content, "Open WhatsApp Business", "com.whatsapp.w4b")
-
-        addSection(content, "Start a chat without saving the number")
-        phoneInput = EditText(this).apply {
-            hint = "Phone number with country code (e.g. 919876543210)"
-            inputType = 3
-            singleLine = true
-            setPadding(14, 10, 14, 10)
-            setBackgroundColor(Color.WHITE)
-        }
-        content.addView(phoneInput, matchWrap())
-
-        messageInput = EditText(this).apply {
-            hint = "Message (optional)"
-            minLines = 2
-            maxLines = 4
-            setPadding(14, 10, 14, 10)
-            setBackgroundColor(Color.WHITE)
-        }
-        val messageParams = matchWrap().apply { topMargin = dp(10) }
-        content.addView(messageInput, messageParams)
-
-        val chatButton = Button(this).apply {
-            text = "Start WhatsApp chat"
-            setOnClickListener { startChat() }
-        }
-        content.addView(chatButton, matchWrap())
-
-        addSection(content, "Share a message")
-        val shareButton = Button(this).apply {
-            text = "Share text to WhatsApp"
-            setOnClickListener { shareText() }
-        }
-        content.addView(shareButton, matchWrap())
-
-        val note = TextView(this).apply {
-            text = "Your phone number and message stay on your device until you choose to open or share them. This app does not ask for WhatsApp passwords or OTPs."
-            textSize = 13f
-            setTextColor(Color.DKGRAY)
-            setPadding(4, 22, 4, 10)
-        }
-        content.addView(note, matchWrap())
-
-        val footer = TextView(this).apply {
-            text = "Independent companion app. Not affiliated with WhatsApp or Meta."
-            textSize = 11f
-            setTextColor(Color.GRAY)
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 0)
-        }
-        content.addView(footer, matchWrap())
-
-        val scroll = ScrollView(this).apply { addView(content) }
-        setContentView(scroll)
-    }
-
-    private fun addSection(parent: LinearLayout, label: String) {
         val title = TextView(this).apply {
-            text = label
-            textSize = 17f
-            setTextColor(dark)
-            setPadding(0, 18, 0, 8)
+            text = "Mode WhatsApp"
+            textSize = 27f
+            setTextColor(if (darkMode) Color.rgb(75, 205, 174) else green)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
-        parent.addView(title, matchWrap())
-    }
-
-    private fun addAction(parent: LinearLayout, label: String, packageName: String) {
-        val button = Button(this).apply {
-            text = label
+        top.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val themeButton = Button(this).apply {
+            text = if (darkMode) "Light" else "Dark"
             setOnClickListener {
-                val launch = packageManager.getLaunchIntentForPackage(packageName)
-                if (launch != null) {
-                    startActivity(launch)
-                } else {
-                    Toast.makeText(this@MainActivity, "$label is not installed.", Toast.LENGTH_LONG).show()
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName")))
-                }
+                darkMode = !darkMode
+                getPreferences(0).edit().putBoolean("dark_mode", darkMode).apply()
+                buildScreen()
             }
         }
-        parent.addView(button, matchWrap())
+        top.addView(themeButton)
+        root.addView(top, matchWrap())
+
+        val intro = TextView(this).apply {
+            text = "Quick tools that work with the official WhatsApp app"
+            textSize = 14f
+            setTextColor(fg)
+            setPadding(0, dp(5), 0, dp(18))
+        }
+        root.addView(intro, matchWrap())
+
+        addSection("YOUR APPS", fg)
+        addAction("Open WhatsApp", "com.whatsapp", fg)
+        addAction("Open WhatsApp Business", "com.whatsapp.w4b", fg)
+
+        addSection("NEW CHAT", fg)
+        phoneInput = EditText(this).apply {
+            hint = "Country code + phone number (e.g. 919876543210)"
+            inputType = 3
+            singleLine = true
+            setTextColor(fg)
+            setHintTextColor(if (darkMode) Color.LTGRAY else Color.GRAY)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(if (darkMode) Color.rgb(39, 52, 49) else Color.WHITE)
+        }
+        root.addView(phoneInput, matchWrap())
+
+        messageInput = EditText(this).apply {
+            hint = "Write a message (optional)"
+            minLines = 2
+            maxLines = 4
+            setTextColor(fg)
+            setHintTextColor(if (darkMode) Color.LTGRAY else Color.GRAY)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(if (darkMode) Color.rgb(39, 52, 49) else Color.WHITE)
+        }
+        root.addView(messageInput, matchWrap().apply { topMargin = dp(9) })
+        addButton("Open chat in WhatsApp", fg) { startChat() }
+
+        addSection("SHARE", fg)
+        addButton("Send message to WhatsApp", fg) { shareToWhatsApp() }
+        addButton("Share using any app", fg) { shareTextAnywhere() }
+
+        val note = TextView(this).apply {
+            text = "Privacy: this companion app does not collect your WhatsApp password, OTP, or messages. Chatting and account access happen in the official WhatsApp app."
+            textSize = 12f
+            setTextColor(if (darkMode) Color.LTGRAY else Color.DKGRAY)
+            setPadding(0, dp(20), 0, dp(12))
+        }
+        root.addView(note, matchWrap())
+
+        val footer = TextView(this).apply {
+            text = "Independent app • Not affiliated with WhatsApp or Meta"
+            textSize = 11f
+            setTextColor(if (darkMode) Color.GRAY else Color.DKGRAY)
+            gravity = Gravity.CENTER
+        }
+        root.addView(footer, matchWrap())
+
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun addSection(label: String, fg: Int) {
+        root.addView(TextView(this).apply {
+            text = label
+            textSize = 12f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(if (darkMode) Color.rgb(100, 210, 180) else green)
+            setPadding(0, dp(16), 0, dp(7))
+        }, matchWrap())
+    }
+
+    private fun addAction(label: String, packageName: String, fg: Int) {
+        addButton(label, fg) {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            if (launch != null) startActivity(launch) else {
+                Toast.makeText(this, "$label is not installed.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName")))
+            }
+        }
+    }
+
+    private fun addButton(label: String, fg: Int, action: () -> Unit) {
+        val button = Button(this).apply {
+            text = label
+            setOnClickListener { action() }
+        }
+        root.addView(button, matchWrap().apply { topMargin = dp(5) })
     }
 
     private fun startChat() {
@@ -138,14 +154,32 @@ class MainActivity : Activity() {
             return
         }
         val message = messageInput.text.toString().trim()
-        val url = "https://wa.me/$phone" + if (message.isNotEmpty()) "?text=" + Uri.encode(message) else ""
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        val link = "https://wa.me/$phone" + if (message.isNotEmpty()) "?text=" + Uri.encode(message) else ""
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
     }
 
-    private fun shareText() {
+    private fun shareToWhatsApp() {
         val message = messageInput.text.toString().trim()
         if (message.isEmpty()) {
-            messageInput.error = "Type a message first"
+            messageInput.error = "Write a message first"
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+            setPackage("com.whatsapp")
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "WhatsApp is not installed.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun shareTextAnywhere() {
+        val message = messageInput.text.toString().trim()
+        if (message.isEmpty()) {
+            messageInput.error = "Write a message first"
             return
         }
         val send = Intent(Intent.ACTION_SEND).apply {
