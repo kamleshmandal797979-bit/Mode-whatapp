@@ -23,7 +23,7 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var body: LinearLayout
     private var tab = "Chats"
-    private var pendingPhone = ""
+    private var pendingEmail = ""
     private val apiUrl = BuildConfig.SUPABASE_URL
     private val apiKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
     private val accessToken get() = prefs.getString("access_token", null)
@@ -38,26 +38,26 @@ class MainActivity : Activity() {
     private fun showLogin() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(if (dark) Color.rgb(17,27,24) else Color.rgb(247,249,247)) }
         panel.addView(TextView(this).apply { text = "Mode WhatsApp"; textSize = 28f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(green) })
-        panel.addView(TextView(this).apply { text = "Sign in with your own phone number"; textSize = 15f; setTextColor(if (dark) Color.WHITE else Color.DKGRAY); setPadding(0, dp(8), 0, dp(18)) })
-        val phone = EditText(this).apply { hint = "Phone number with country code, e.g. +919876543210"; inputType = 3; setSingleLine(true) }
+        panel.addView(TextView(this).apply { text = "Sign in with your email address"; textSize = 15f; setTextColor(if (dark) Color.WHITE else Color.DKGRAY); setPadding(0, dp(8), 0, dp(18)) })
+        val phone = EditText(this).apply { hint = "Your email address"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; setSingleLine(true) }
         panel.addView(phone, match())
-        val otp = EditText(this).apply { hint = "SMS verification code"; inputType = 2; setSingleLine(true); visibility = View.GONE }
+        val otp = EditText(this).apply { hint = "Email verification code"; inputType = 2; setSingleLine(true); visibility = View.GONE }
         panel.addView(otp, match())
-        val send = Button(this).apply { text = "Send SMS code" }
+        val send = Button(this).apply { text = "Send email code" }
         val verify = Button(this).apply { text = "Verify and sign in"; visibility = View.GONE }
         panel.addView(send, match()); panel.addView(verify, match())
-        val status = TextView(this).apply { text = "This is a separate account. It does not log into WhatsApp."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
+        val status = TextView(this).apply { text = "A one-time code will be sent to your email inbox. Check Spam if needed."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
         panel.addView(status, match())
         send.setOnClickListener {
-            val number = phone.text.toString().trim().replace(" ", "")
-            if (!number.matches(Regex("^\\+[1-9][0-9]{7,14}$"))) { phone.error = "Include country code, e.g. +91"; return@setOnClickListener }
-            pendingPhone = number; send.isEnabled = false; status.text = "Sending code…"
+            val address = phone.text.toString().trim().lowercase()
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) { phone.error = "Enter a valid email address"; return@setOnClickListener }
+            pendingEmail = address; send.isEnabled = false; status.text = "Sending email code…"
             Thread {
-                val result = apiRequest("/auth/v1/otp", "POST", JSONObject().put("phone", number).put("create_user", true).toString(), null)
+                val result = apiRequest("/auth/v1/otp", "POST", JSONObject().put("email", address).put("create_user", true).toString(), null)
                 runOnUiThread {
                     send.isEnabled = true
-                    if (result.first in 200..299) { otp.visibility = View.VISIBLE; verify.visibility = View.VISIBLE; send.text = "Resend SMS code"; status.text = "Code request accepted. Check SMS. Resend is available if needed." }
-                    else status.text = "Could not send code: ${result.second}"
+                    if (result.first in 200..299) { otp.visibility = View.VISIBLE; verify.visibility = View.VISIBLE; send.text = "Resend email code"; status.text = "Check your Inbox and Spam/Junk folder." }
+                    else status.text = "Could not send email code: ${result.second}"
                 }
             }.start()
         }
@@ -66,15 +66,15 @@ class MainActivity : Activity() {
             if (code.length !in 4..10) { otp.error = "Enter the SMS code"; return@setOnClickListener }
             verify.isEnabled = false; status.text = "Verifying…"
             Thread {
-                val result = apiRequest("/auth/v1/verify", "POST", JSONObject().put("phone", pendingPhone).put("token", code).put("type", "sms").toString(), null)
+                val result = apiRequest("/auth/v1/verify", "POST", JSONObject().put("email", pendingEmail).put("token", code).put("type", "email").toString(), null)
                 runOnUiThread {
                     verify.isEnabled = true
                     if (result.first in 200..299) {
                         val data = JSONObject(result.second); val user = data.optJSONObject("user")
                         val token = data.optString("access_token"); val id = user?.optString("id").orEmpty()
                         if (token.isNotBlank() && id.isNotBlank()) {
-                            prefs.edit().putString("access_token", token).putString("refresh_token", data.optString("refresh_token")).putString("user_id", id).putString("phone", pendingPhone).apply()
-                            Thread { apiRequest("/rest/v1/profiles?on_conflict=id", "POST", JSONArray().put(JSONObject().put("id", id).put("phone", pendingPhone).put("display_name", "" )).toString(), token, "resolution=merge-duplicates,return=minimal") }.start()
+                            prefs.edit().putString("access_token", token).putString("refresh_token", data.optString("refresh_token")).putString("user_id", id).putString("email", pendingEmail).apply()
+                            Thread { apiRequest("/rest/v1/profiles?on_conflict=id", "POST", JSONArray().put(JSONObject().put("id", id).put("email", pendingEmail).put("display_name", "" )).toString(), token, "resolution=merge-duplicates,return=minimal") }.start()
                             showHome()
                         } else status.text = "Sign-in response was incomplete."
                     } else status.text = "Code verification failed: ${result.second}"
@@ -348,7 +348,7 @@ class MainActivity : Activity() {
         val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
         body.removeAllViews()
         section("Settings", fg)
-        action("Sign out of Mode WhatsApp") { prefs.edit().remove("access_token").remove("refresh_token").remove("user_id").remove("phone").apply(); showLogin() }
+        action("Sign out of Mode WhatsApp") { prefs.edit().remove("access_token").remove("refresh_token").remove("user_id").remove("email").apply(); showLogin() }
         val name = edit("Your display name", false)
         name.setText(prefs.getString("display_name", ""))
         action("Save profile name") { prefs.edit().putString("display_name", name.text.toString().trim()).apply(); toast("Profile name saved") }
