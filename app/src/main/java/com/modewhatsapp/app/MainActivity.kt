@@ -39,8 +39,8 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(if (dark) Color.rgb(17,27,24) else Color.rgb(247,249,247)) }
         panel.addView(TextView(this).apply { text = "Mode WhatsApp"; textSize = 28f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(green) })
         panel.addView(TextView(this).apply { text = "Sign in with your email address"; textSize = 15f; setTextColor(if (dark) Color.WHITE else Color.DKGRAY); setPadding(0, dp(8), 0, dp(18)) })
-        val phone = EditText(this).apply { hint = "Your email address"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; setSingleLine(true) }
-        panel.addView(phone, match())
+        val emailInput = EditText(this).apply { hint = "Your email address"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; setSingleLine(true) }
+        panel.addView(emailInput, match())
         val otp = EditText(this).apply { hint = "Email verification code"; inputType = 2; setSingleLine(true); visibility = View.GONE }
         panel.addView(otp, match())
         val send = Button(this).apply { text = "Send email code" }
@@ -49,8 +49,8 @@ class MainActivity : Activity() {
         val status = TextView(this).apply { text = "A one-time code will be sent to your email inbox. Check Spam if needed."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
         panel.addView(status, match())
         send.setOnClickListener {
-            val address = phone.text.toString().trim().lowercase()
-            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) { phone.error = "Enter a valid email address"; return@setOnClickListener }
+            val address = emailInput.text.toString().trim().lowercase()
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) { emailInput.error = "Enter a valid email address"; return@setOnClickListener }
             pendingEmail = address; send.isEnabled = false; status.text = "Sending email code…"
             Thread {
                 val result = apiRequest("/auth/v1/otp", "POST", JSONObject().put("email", address).put("create_user", true).toString(), null)
@@ -63,7 +63,7 @@ class MainActivity : Activity() {
         }
         verify.setOnClickListener {
             val code = otp.text.toString().trim()
-            if (code.length !in 4..10) { otp.error = "Enter the SMS code"; return@setOnClickListener }
+            if (code.length !in 4..10) { otp.error = "Enter the email code"; return@setOnClickListener }
             verify.isEnabled = false; status.text = "Verifying…"
             Thread {
                 val result = apiRequest("/auth/v1/verify", "POST", JSONObject().put("email", pendingEmail).put("token", code).put("type", "email").toString(), null)
@@ -148,7 +148,7 @@ class MainActivity : Activity() {
         val loading = TextView(this).apply { text = "Loading conversations…"; setTextColor(fg); setPadding(0, dp(20), 0, dp(20)) }
         body.addView(loading, match())
         Thread {
-            val memberships = apiRequest("/rest/v1/conversation_members?user_id=eq.\${userId}&select=conversation_id", "GET", null, accessToken)
+            val memberships = apiRequest("/rest/v1/conversation_members?user_id=eq.${userId}&select=conversation_id", "GET", null, accessToken)
             val ids = JSONArray(memberships.second)
             val uniqueIds = (0 until ids.length()).mapNotNull { ids.optJSONObject(it)?.optString("conversation_id")?.takeIf { id -> id.isNotBlank() } }.distinct()
             val conversations = if (uniqueIds.isEmpty()) JSONArray() else {
@@ -162,7 +162,7 @@ class MainActivity : Activity() {
                 if (memberships.first !in 200..299) {
                     empty("Could not load chats", memberships.second, fg)
                 } else if (conversations.length() == 0) {
-                    empty("No chats yet", "Tap New chat to find someone by their registered phone number.", fg)
+                    empty("No chats yet", "Tap New chat to find someone by their registered email address.", fg)
                 } else {
                     for (i in 0 until conversations.length()) {
                         val item = conversations.optJSONObject(i) ?: continue
@@ -187,10 +187,10 @@ class MainActivity : Activity() {
         val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
         body.removeAllViews()
         section("New internal chat", fg)
-        val phone = edit("Registered email address", false)
+        val emailField = edit("Registered email address", false)
         action("Find user and create chat") {
-            val number = phone.text.toString().trim().lowercase()
-            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(number).matches()) { phone.error = "Enter a valid email address"; return@action }
+            val number = emailField.text.toString().trim().lowercase()
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(number).matches()) { emailField.error = "Enter a valid email address"; return@action }
             actionLoading(true)
             Thread {
                 val encoded = java.net.URLEncoder.encode(number, "UTF-8")
@@ -199,7 +199,7 @@ class MainActivity : Activity() {
                 var conversationId: String? = null
                 var peerName = number
                 if (found.first !in 200..299) {
-                    resultMessage = "User lookup failed: \${found.second}"
+                    resultMessage = "User lookup failed: ${found.second}"
                 } else {
                     val rows = try { JSONArray(found.second) } catch (_: Exception) { JSONArray() }
                     if (rows.length() == 0) {
@@ -209,13 +209,13 @@ class MainActivity : Activity() {
                         val peerId = peer.optString("id")
                         peerName = peer.optString("display_name").ifBlank { number }
                         if (peerId == userId) {
-                            resultMessage = "You cannot start a chat with your own number."
+                            resultMessage = "You cannot start a chat with your own email address."
                         } else {
                             val created = apiRequest("/rest/v1/conversations", "POST",
                                 JSONArray().put(JSONObject().put("created_by", userId).put("title", peerName).put("is_group", false)).toString(),
                                 accessToken, "return=representation")
                             if (created.first !in 200..299) {
-                                resultMessage = "Could not create conversation: \${created.second}"
+                                resultMessage = "Could not create conversation: ${created.second}"
                             } else {
                                 val convRows = JSONArray(created.second)
                                 conversationId = convRows.optJSONObject(0)?.optString("id")
@@ -225,7 +225,7 @@ class MainActivity : Activity() {
                                         .put(JSONObject().put("conversation_id", conversationId).put("user_id", peerId))
                                     val added = apiRequest("/rest/v1/conversation_members", "POST", members.toString(), accessToken, "return=minimal")
                                     if (added.first !in 200..299) {
-                                        resultMessage = "Conversation created, but adding members failed: \${added.second}"
+                                        resultMessage = "Conversation created, but adding members failed: ${added.second}"
                                         conversationId = null
                                     }
                                 } else resultMessage = "Conversation response was incomplete."
@@ -244,7 +244,7 @@ class MainActivity : Activity() {
             }.start()
         }
         action("Back to chats") { tab = "Chats"; showHome() }
-        note("Both people must register in this app using their own phone numbers.", fg)
+        note("Both people must register in this app using their own email addresses.", fg)
     }
 
     private fun actionLoading(loading: Boolean) {
@@ -280,7 +280,7 @@ class MainActivity : Activity() {
                 val rows = try { JSONArray(result.second) } catch (_: Exception) { JSONArray() }
                 runOnUiThread {
                     if (result.first !in 200..299) {
-                        toast("Messages could not load: \${result.second}")
+                        toast("Messages could not load: ${result.second}")
                     } else {
                         messagesBox.removeAllViews()
                         if (rows.length() == 0) {
@@ -311,7 +311,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     send.isEnabled = true
                     if (result.first in 200..299) { input.text.clear(); loadMessages() }
-                    else toast("Message not sent: \${result.second}")
+                    else toast("Message not sent: ${result.second}")
                 }
             }.start()
         }
