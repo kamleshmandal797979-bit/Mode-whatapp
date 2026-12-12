@@ -5,6 +5,7 @@ create extension if not exists pgcrypto;
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   display_name text not null default '',
+  phone text unique,
   avatar_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -37,6 +38,14 @@ create table if not exists public.messages (
 
 create index if not exists messages_conversation_created_idx
   on public.messages (conversation_id, created_at);
+
+alter table public.profiles add column if not exists phone text;
+create unique index if not exists profiles_phone_unique_idx on public.profiles(phone) where phone is not null;
+
+grant select, insert, update on public.profiles to authenticated;
+grant select, insert on public.conversations to authenticated;
+grant select, insert on public.conversation_members to authenticated;
+grant select, insert, update on public.messages to authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.conversations enable row level security;
@@ -142,8 +151,9 @@ create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
-  insert into public.profiles (id, display_name)
-  values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name', ''));
+  insert into public.profiles (id, display_name, phone)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name', ''), new.phone)
+  on conflict (id) do update set phone = excluded.phone;
   return new;
 end;
 $$;
