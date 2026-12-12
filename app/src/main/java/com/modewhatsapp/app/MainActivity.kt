@@ -56,7 +56,7 @@ class MainActivity : Activity() {
                 val result = apiRequest("/auth/v1/otp", "POST", JSONObject().put("phone", number).put("create_user", true).toString(), null)
                 runOnUiThread {
                     send.isEnabled = true
-                    if (result.first in 200..299) { otp.visibility = View.VISIBLE; verify.visibility = View.VISIBLE; status.text = "Code requested. Check SMS. SMS delivery depends on Supabase phone provider setup." }
+                    if (result.first in 200..299) { otp.visibility = View.VISIBLE; verify.visibility = View.VISIBLE; send.text = "Resend SMS code"; status.text = "Code request accepted. Check SMS. Resend is available if needed." }
                     else status.text = "Could not send code: ${result.second}"
                 }
             }.start()
@@ -73,7 +73,7 @@ class MainActivity : Activity() {
                         val data = JSONObject(result.second); val user = data.optJSONObject("user")
                         val token = data.optString("access_token"); val id = user?.optString("id").orEmpty()
                         if (token.isNotBlank() && id.isNotBlank()) {
-                            prefs.edit().putString("access_token", token).putString("user_id", id).putString("phone", pendingPhone).apply()
+                            prefs.edit().putString("access_token", token).putString("refresh_token", data.optString("refresh_token")).putString("user_id", id).putString("phone", pendingPhone).apply()
                             Thread { apiRequest("/rest/v1/profiles?on_conflict=id", "POST", JSONArray().put(JSONObject().put("id", id).put("phone", pendingPhone).put("display_name", "" )).toString(), token, "resolution=merge-duplicates,return=minimal") }.start()
                             showHome()
                         } else status.text = "Sign-in response was incomplete."
@@ -348,7 +348,7 @@ class MainActivity : Activity() {
         val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
         body.removeAllViews()
         section("Settings", fg)
-        action("Sign out of Mode WhatsApp") { prefs.edit().remove("access_token").remove("user_id").remove("phone").apply(); showLogin() }
+        action("Sign out of Mode WhatsApp") { prefs.edit().remove("access_token").remove("refresh_token").remove("user_id").remove("phone").apply(); showLogin() }
         val name = edit("Your display name", false)
         name.setText(prefs.getString("display_name", ""))
         action("Save profile name") { prefs.edit().putString("display_name", name.text.toString().trim()).apply(); toast("Profile name saved") }
