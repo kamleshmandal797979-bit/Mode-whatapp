@@ -32,7 +32,35 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         dark = prefs.getBoolean("dark", false)
-        if (accessToken.isNullOrBlank()) showLogin() else showHome()
+        if (intent?.data != null) handleMagicLink(intent.data!!) else if (accessToken.isNullOrBlank()) showLogin() else showHome()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.data?.let { handleMagicLink(it) }
+    }
+
+    private fun handleMagicLink(link: Uri) {
+        val fragment = link.fragment ?: run { showLogin(); return }
+        val params = Uri.parse("https://callback.invalid/?$fragment")
+        val token = params.getQueryParameter("access_token")
+        val refresh = params.getQueryParameter("refresh_token")
+        if (token.isNullOrBlank()) { showLogin(); toast("Sign-in link is invalid or expired. Request a new email."); return }
+        Thread {
+            val userResult = apiRequest("/auth/v1/user", "GET", null, token)
+            runOnUiThread {
+                if (userResult.first in 200..299) {
+                    val user = JSONObject(userResult.second)
+                    val id = user.optString("id")
+                    if (id.isNotBlank()) {
+                        prefs.edit().putString("access_token", token).putString("refresh_token", refresh ?: "").putString("user_id", id).putString("email", user.optString("email")).apply()
+                        showHome()
+                        toast("Signed in successfully")
+                    } else { showLogin(); toast("Could not read account details") }
+                } else { showLogin(); toast("Sign-in link expired. Request a new one.") }
+            }
+        }.start()
     }
 
     private fun showLogin() {
@@ -51,12 +79,12 @@ class MainActivity : Activity() {
         send.setOnClickListener {
             val address = emailInput.text.toString().trim().lowercase()
             if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) { emailInput.error = "Enter a valid email address"; return@setOnClickListener }
-            pendingEmail = address; send.isEnabled = false; status.text = "Sending email code…"
+            pendingEmail = address; send.isEnabled = false; status.text = "Sending sign-in email…"
             Thread {
-                val result = apiRequest("/auth/v1/otp", "POST", JSONObject().put("email", address).put("create_user", true).toString(), null)
+                val result = apiRequest("/auth/v1/otp?redirect_to=" + Uri.encode("modewhatsapp://login-callback"), "POST", JSONObject().put("email", address).put("create_user", true).toString(), null)
                 runOnUiThread {
                     send.isEnabled = true
-                    if (result.first in 200..299) { otp.visibility = View.VISIBLE; verify.visibility = View.VISIBLE; send.text = "Resend email code"; status.text = "Check your Inbox and Spam/Junk folder." }
+                    if (result.first in 200..299) { otp.visibility = View.GONE; verify.visibility = View.GONE; send.text = "Resend sign-in email"; status.text = "Open the Supabase email and tap Sign in. It should return to Mode WhatsApp." }
                     else status.text = "Could not send email code: ${result.second}"
                 }
             }.start()
