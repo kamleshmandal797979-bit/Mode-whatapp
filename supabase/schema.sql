@@ -173,3 +173,27 @@ drop policy if exists "Users update own profile" on public.profiles;
 create policy "Users update own profile"
 on public.profiles for update to authenticated
 using (id = (select auth.uid())) with check (id = (select auth.uid()));
+
+-- Support email OTP accounts and email-based contact discovery.
+alter table public.profiles add column if not exists email text;
+create unique index if not exists profiles_email_unique_idx
+  on public.profiles (lower(email)) where email is not null;
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  insert into public.profiles (id, display_name, phone, email)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data ->> 'display_name', ''),
+    new.phone,
+    new.email
+  )
+  on conflict (id) do update
+    set phone = excluded.phone,
+        email = excluded.email;
+  return new;
+end;
+$$;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
