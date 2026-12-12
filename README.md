@@ -2,25 +2,22 @@
 
 Mode WhatsApp is an independent Android messaging app project. It is not a modified WhatsApp client and is not affiliated with WhatsApp or Meta.
 
-## Current app
+## App status
 - Chats, Status, Calls, and Settings screens.
 - Local chat shortcuts and saved text status.
 - Dark/light theme.
-- Firebase Authentication and Cloud Firestore SDKs are included.
-- `FirebaseChatService.kt` provides email registration/sign-in, sign-out, one-to-one message sending, and realtime message-listener methods.
+- Supabase Kotlin SDK dependencies are configured for Auth, Postgres, and Realtime.
+- Supabase database schema and Row Level Security policies are in `supabase/schema.sql`.
+- Live account and chat screens still need to be connected to the Supabase client and configured with a real Supabase project.
 
-## Firebase setup required for live accounts and chat
-The Firebase service is a code foundation; online accounts and messages will not work until a Firebase project is configured and the account/chat screens are connected to it.
+## Supabase setup
+1. Create a Supabase project.
+2. Open **SQL Editor** in the Supabase Dashboard.
+3. Run the complete contents of `supabase/schema.sql`.
+4. In Project Settings / Connect, copy the Project URL and publishable key (or legacy anon key).
+5. Provide the Project URL and publishable key to configure the Android app. Never put a service-role/secret key in an APK or share it in chat.
 
-1. Create a project in the Firebase Console.
-2. Add an Android app with package name `com.modewhatsapp.app`.
-3. In Authentication, enable the Email/Password provider.
-4. Create a Cloud Firestore database.
-5. Copy the Firebase API key, App ID, and Project ID from the project settings.
-6. Call `FirebaseChatService.configure(context, apiKey, applicationId, projectId)` once before using account or messaging methods.
-7. Publish Firestore security rules that require authentication and verify that only room participants can read/write each room. Do not deploy open test rules.
-
-The service supports email/password authentication; it does not imitate WhatsApp login or collect WhatsApp OTPs. Never put service-account private keys in the Android app.
+The database uses authenticated-user policies. Users can only read conversations and messages where they are members. A production app should also validate invitation/member creation server-side before public launch.
 
 ## Build an APK
 GitHub Actions builds a debug APK on every push to `main`, or when started manually from the Actions tab.
@@ -38,4 +35,4 @@ gradle assembleDebug
 The APK is created at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Important
-The Firebase service is not yet wired into the visible screens and no live backend is provisioned by this repository. Real-time chat requires the Firebase project setup above and the UI integration. Calls, media sharing, and WhatsApp account integration are not implemented.
+The current visible screens are still a local prototype and WhatsApp shortcuts. Supabase SDK and schema are groundwork, not proof of a working online messenger. Live signup, sign-in, conversations, message sending, realtime updates, media, voice/video calls, and push notifications must be implemented and tested before calling the app complete. The app does not collect WhatsApp passwords or OTPs.
