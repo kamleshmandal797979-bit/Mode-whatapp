@@ -12,6 +12,9 @@ import android.view.ViewGroup
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.OutputStreamWriter
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("mode_whatsapp", MODE_PRIVATE) }
@@ -20,11 +23,81 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var body: LinearLayout
     private var tab = "Chats"
+    private var pendingPhone = ""
+    private val apiUrl = BuildConfig.SUPABASE_URL
+    private val apiKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
+    private val accessToken get() = prefs.getString("access_token", null)
+    private val userId get() = prefs.getString("user_id", null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         dark = prefs.getBoolean("dark", false)
-        showHome()
+        if (accessToken.isNullOrBlank()) showLogin() else showHome()
+    }
+
+    private fun showLogin() {
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(if (dark) Color.rgb(17,27,24) else Color.rgb(247,249,247)) }
+        panel.addView(TextView(this).apply { text = "Mode WhatsApp"; textSize = 28f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(green) })
+        panel.addView(TextView(this).apply { text = "Sign in with your own phone number"; textSize = 15f; setTextColor(if (dark) Color.WHITE else Color.DKGRAY); setPadding(0, dp(8), 0, dp(18)) })
+        val phone = EditText(this).apply { hint = "Phone number with country code, e.g. +919876543210"; inputType = 3; setSingleLine(true) }
+        panel.addView(phone, match())
+        val otp = EditText(this).apply { hint = "SMS verification code"; inputType = 2; setSingleLine(true); visibility = View.GONE }
+        panel.addView(otp, match())
+        val send = Button(this).apply { text = "Send SMS code" }
+        val verify = Button(this).apply { text = "Verify and sign in"; visibility = View.GONE }
+        panel.addView(send, match()); panel.addView(verify, match())
+        val status = TextView(this).apply { text = "This is a separate account. It does not log into WhatsApp."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
+        panel.addView(status, match())
+        send.setOnClickListener {
+            val number = phone.text.toString().trim().replace(" ", "")
+            if (!number.matches(Regex("^\\+[1-9][0-9]{7,14}$"))) { phone.error = "Include country code, e.g. +91"; return@setOnClickListener }
+            pendingPhone = number; send.isEnabled = false; status.text = "Sending code…"
+            Thread {
+                val result = apiRequest("/auth/v1/otp", "POST", JSONObject().put("phone", number).put("create_user", true).toString(), null)
+                runOnUiThread {
+                    send.isEnabled = true
+                    if (result.first in 200..299) { otp.visibility = View.VISIBLE; verify.visibility = View.VISIBLE; status.text = "Code requested. Check SMS. SMS delivery depends on Supabase phone provider setup." }
+                    else status.text = "Could not send code: ${result.second}"
+                }
+            }.start()
+        }
+        verify.setOnClickListener {
+            val code = otp.text.toString().trim()
+            if (code.length !in 4..10) { otp.error = "Enter the SMS code"; return@setOnClickListener }
+            verify.isEnabled = false; status.text = "Verifying…"
+            Thread {
+                val result = apiRequest("/auth/v1/verify", "POST", JSONObject().put("phone", pendingPhone).put("token", code).put("type", "sms").toString(), null)
+                runOnUiThread {
+                    verify.isEnabled = true
+                    if (result.first in 200..299) {
+                        val data = JSONObject(result.second); val user = data.optJSONObject("user")
+                        val token = data.optString("access_token"); val id = user?.optString("id").orEmpty()
+                        if (token.isNotBlank() && id.isNotBlank()) {
+                            prefs.edit().putString("access_token", token).putString("user_id", id).putString("phone", pendingPhone).apply()
+                            Thread { apiRequest("/rest/v1/profiles?on_conflict=id", "POST", JSONArray().put(JSONObject().put("id", id).put("phone", pendingPhone).put("display_name", "" )).toString(), token, "resolution=merge-duplicates,return=minimal") }.start()
+                            showHome()
+                        } else status.text = "Sign-in response was incomplete."
+                    } else status.text = "Code verification failed: ${result.second}"
+                }
+            }.start()
+        }
+        setContentView(ScrollView(this).apply { addView(panel) })
+    }
+
+    private fun apiRequest(path: String, method: String, payload: String?, token: String?, prefer: String? = null): Pair<Int, String> {
+        return try {
+            val connection = (URL(apiUrl + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method; connectTimeout = 15000; readTimeout = 20000
+                setRequestProperty("apikey", apiKey); setRequestProperty("Accept", "application/json")
+                if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token") else setRequestProperty("Authorization", "Bearer $apiKey")
+                if (payload != null) { doOutput = true; setRequestProperty("Content-Type", "application/json"); if (prefer != null) setRequestProperty("Prefer", prefer) }
+            }
+            if (payload != null) OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(payload) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            connection.disconnect(); code to body
+        } catch (e: Exception) { -1 to (e.message ?: "Network error") }
     }
 
     private fun showHome() {
@@ -145,6 +218,7 @@ class MainActivity : Activity() {
         val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
         body.removeAllViews()
         section("Settings", fg)
+        action("Sign out of Mode WhatsApp") { prefs.edit().remove("access_token").remove("user_id").remove("phone").apply(); showLogin() }
         val name = edit("Your display name", false)
         name.setText(prefs.getString("display_name", ""))
         action("Save profile name") { prefs.edit().putString("display_name", name.text.toString().trim()).apply(); toast("Profile name saved") }
