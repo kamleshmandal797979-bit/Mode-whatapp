@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -76,7 +75,7 @@ class MainActivity : Activity() {
         phoneInput = EditText(this).apply {
             hint = "Country code + phone number (e.g. 919876543210)"
             inputType = 3
-            singleLine = true
+            setSingleLine(true)
             setTextColor(fg)
             setHintTextColor(if (darkMode) Color.LTGRAY else Color.GRAY)
             setPadding(dp(12), dp(10), dp(12), dp(10))
