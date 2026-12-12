@@ -162,3 +162,14 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
 after insert on auth.users
 for each row execute procedure public.handle_new_user();
+
+
+-- Harden profile policies and keep the trigger function out of the exposed RPC surface.
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+drop policy if exists "Users insert own profile" on public.profiles;
+create policy "Users insert own profile"
+on public.profiles for insert to authenticated with check (id = (select auth.uid()));
+drop policy if exists "Users update own profile" on public.profiles;
+create policy "Users update own profile"
+on public.profiles for update to authenticated
+using (id = (select auth.uid())) with check (id = (select auth.uid()));
