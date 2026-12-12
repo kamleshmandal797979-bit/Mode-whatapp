@@ -108,20 +108,29 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(18), dp(16), dp(12), dp(14)); setBackgroundColor(if (dark) Color.rgb(25, 43, 38) else Color.WHITE)
         }
-        header.addView(TextView(this).apply {
-            text = "Mode WhatsApp"; textSize = 23f; typeface = android.graphics.Typeface.DEFAULT_BOLD
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(TextView(this).apply {
+            text = "Mode WhatsApp"; textSize = 22f; typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(green)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        brand.addView(TextView(this).apply {
+            text = "Private conversations"; textSize = 11f; setTextColor(Color.GRAY)
+        })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(TextView(this).apply {
-            text = "⋮"; textSize = 28f; setTextColor(fg); gravity = Gravity.CENTER
+            text = "⌕"; textSize = 29f; setTextColor(fg); gravity = Gravity.CENTER
+            setOnClickListener { showChatSearch() }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        header.addView(TextView(this).apply {
+            text = "⋮"; textSize = 27f; setTextColor(fg); gravity = Gravity.CENTER
             setOnClickListener { showSettings() }
-        }, LinearLayout.LayoutParams(dp(36), dp(42)))
+        }, LinearLayout.LayoutParams(dp(34), dp(42)))
         root.addView(header)
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(if (dark) Color.rgb(25,43,38) else Color.WHITE) }
-        listOf("Chats", "Status", "Calls").forEach { name ->
+        listOf("Chats", "Updates", "Communities", "Calls").forEach { name ->
             tabs.addView(TextView(this).apply {
-                text = name; textSize = 15f; gravity = Gravity.CENTER; setTextColor(if (tab == name) green else fg)
-                setPadding(0, dp(12), 0, dp(12))
+                text = name; textSize = 13f; gravity = Gravity.CENTER; setTextColor(if (tab == name) green else fg)
+                setPadding(dp(2), dp(12), dp(2), dp(12))
                 setOnClickListener { tab = name; showHome() }
             }, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
@@ -130,7 +139,8 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         when (tab) {
             "Chats" -> showChats(fg)
-            "Status" -> showStatus(fg)
+            "Updates" -> showStatus(fg)
+            "Communities" -> showCommunities(fg)
             else -> showCalls(fg)
         }
         val bottom = LinearLayout(this).apply {
@@ -344,12 +354,12 @@ class MainActivity : Activity() {
     }
 
     private fun showStatus(fg: Int) {
-        section("Status", fg)
+        section("Updates", fg)
         val saved = prefs.getString("my_status", "") ?: ""
         if (saved.isNotBlank()) {
             card("My text status", saved, fg)
         } else {
-            empty("Share an update", "Write a text update and keep it saved in this app.", fg)
+            empty("Share an update", "Post a text update for your Mode WhatsApp contacts.", fg)
         }
         val status = edit("What's on your mind?", true)
         action("Save text status") {
@@ -359,7 +369,45 @@ class MainActivity : Activity() {
             showHome()
         }
         if (saved.isNotBlank()) action("Delete my status") { prefs.edit().remove("my_status").apply(); showHome() }
-        note("This is a local status draft. It is not published to WhatsApp Status.", fg)
+        note("Updates are currently saved on this device only; server publishing and media status are not connected yet.", fg)
+    }
+
+    private fun showCommunities(fg: Int) {
+        section("Communities", fg)
+        card("Stay connected", "Bring groups together under one community.", fg)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            setBackgroundColor(if (dark) Color.rgb(35,55,49) else Color.WHITE)
+        }
+        panel.addView(TextView(this).apply {
+            text = "＋"; textSize = 30f; setTextColor(green); gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(54), dp(54)))
+        panel.addView(TextView(this).apply {
+            text = "New community\\nCreate a space for your groups"; textSize = 15f
+            setTextColor(fg); setPadding(dp(10), 0, 0, 0)
+        })
+        body.addView(panel, match())
+        panel.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Communities")
+                .setMessage("Community creation and group linking are not connected to the server yet. This screen is part of the app interface.")
+                .setPositiveButton("OK", null).show()
+        }
+        note("Community interface preview. Server-side community and group features are still to be built.", fg)
+    }
+
+    private fun showChatSearch() {
+        val field = EditText(this).apply { hint = "Search by registered email" }
+        AlertDialog.Builder(this)
+            .setTitle("Search chats")
+            .setView(field)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Find") { _, _ ->
+                val email = field.text.toString().trim()
+                if (email.isNotBlank()) { showNewChat(); toast("Enter the email in New chat to find this user.") }
+            }.show()
     }
 
     private fun showCalls(fg: Int) {
