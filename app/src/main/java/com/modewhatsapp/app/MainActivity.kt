@@ -211,24 +211,48 @@ class MainActivity : Activity() {
                         if (peerId == userId) {
                             resultMessage = "You cannot start a chat with your own email address."
                         } else {
-                            val created = apiRequest("/rest/v1/conversations", "POST",
-                                JSONArray().put(JSONObject().put("created_by", userId).put("title", peerName).put("is_group", false)).toString(),
-                                accessToken, "return=representation")
-                            if (created.first !in 200..299) {
-                                resultMessage = "Could not create conversation: ${created.second}"
+                            // Reuse an existing one-to-one conversation instead of creating duplicates.
+                            val mine = apiRequest("/rest/v1/conversation_members?user_id=eq.${userId}&select=conversation_id", "GET", null, accessToken)
+                            val theirs = apiRequest("/rest/v1/conversation_members?user_id=eq.${peerId}&select=conversation_id", "GET", null, accessToken)
+                            if (mine.first !in 200..299 || theirs.first !in 200..299) {
+                                resultMessage = "Could not check existing chats. Please try again."
                             } else {
-                                val convRows = JSONArray(created.second)
-                                conversationId = convRows.optJSONObject(0)?.optString("id")
-                                if (!conversationId.isNullOrBlank()) {
-                                    val members = JSONArray()
-                                        .put(JSONObject().put("conversation_id", conversationId).put("user_id", userId))
-                                        .put(JSONObject().put("conversation_id", conversationId).put("user_id", peerId))
-                                    val added = apiRequest("/rest/v1/conversation_members", "POST", members.toString(), accessToken, "return=minimal")
-                                    if (added.first !in 200..299) {
-                                        resultMessage = "Conversation created, but adding members failed: ${added.second}"
-                                        conversationId = null
+                                val myIds = try {
+                                    val arr = JSONArray(mine.second)
+                                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("conversation_id") }.toSet()
+                                } catch (_: Exception) { emptySet<String>() }
+                                val theirIds = try {
+                                    val arr = JSONArray(theirs.second)
+                                    (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("conversation_id") }.toSet()
+                                } catch (_: Exception) { emptySet<String>() }
+                                val shared = myIds.intersect(theirIds)
+                                if (shared.isNotEmpty()) {
+                                    val filter = shared.joinToString(",")
+                                    val existing = apiRequest("/rest/v1/conversations?id=in.($filter)&is_group=eq.false&select=id&limit=1", "GET", null, accessToken)
+                                    val existingRows = try { JSONArray(existing.second) } catch (_: Exception) { JSONArray() }
+                                    conversationId = existingRows.optJSONObject(0)?.optString("id")
+                                }
+                                if (conversationId.isNullOrBlank()) {
+                                    val created = apiRequest("/rest/v1/conversations", "POST",
+                                        JSONArray().put(JSONObject().put("created_by", userId).put("title", peerName).put("is_group", false)).toString(),
+                                        accessToken, "return=representation")
+                                    if (created.first !in 200..299) {
+                                        resultMessage = "Could not create conversation: ${created.second}"
+                                    } else {
+                                        val convRows = JSONArray(created.second)
+                                        conversationId = convRows.optJSONObject(0)?.optString("id")
+                                        if (!conversationId.isNullOrBlank()) {
+                                            val members = JSONArray()
+                                                .put(JSONObject().put("conversation_id", conversationId).put("user_id", userId))
+                                                .put(JSONObject().put("conversation_id", conversationId).put("user_id", peerId))
+                                            val added = apiRequest("/rest/v1/conversation_members", "POST", members.toString(), accessToken, "return=minimal")
+                                            if (added.first !in 200..299) {
+                                                resultMessage = "Conversation created, but adding members failed: ${added.second}"
+                                                conversationId = null
+                                            }
+                                        } else resultMessage = "Conversation response was incomplete."
                                     }
-                                } else resultMessage = "Conversation response was incomplete."
+                                }
                             }
                         }
                     }
