@@ -41,7 +41,7 @@ class MainActivity : Activity() {
         panel.addView(TextView(this).apply { text = "Sign in with your email address"; textSize = 15f; setTextColor(if (dark) Color.WHITE else Color.DKGRAY); setPadding(0, dp(8), 0, dp(18)) })
         val emailInput = EditText(this).apply { hint = "Your email address"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; setSingleLine(true) }
         panel.addView(emailInput, match())
-        val otp = EditText(this).apply { hint = "Email verification code"; inputType = 2; setSingleLine(true); visibility = View.GONE }
+        val otp = EditText(this).apply { hint = "6-digit email verification code"; inputType = android.text.InputType.TYPE_CLASS_NUMBER; filters = arrayOf(android.text.InputFilter.LengthFilter(6)); setSingleLine(true); visibility = View.GONE }
         panel.addView(otp, match())
         val send = Button(this).apply { text = "Send email code" }
         val verify = Button(this).apply { text = "Verify and sign in"; visibility = View.GONE }
@@ -63,7 +63,7 @@ class MainActivity : Activity() {
         }
         verify.setOnClickListener {
             val code = otp.text.toString().trim()
-            if (code.length !in 4..10) { otp.error = "Enter the email code"; return@setOnClickListener }
+            if (code.length != 6 || code.any { !it.isDigit() }) { otp.error = "Enter the 6-digit email code"; return@setOnClickListener }
             verify.isEnabled = false; status.text = "Verifying…"
             Thread {
                 val result = apiRequest("/auth/v1/verify", "POST", JSONObject().put("email", pendingEmail).put("token", code).put("type", "email").toString(), null)
