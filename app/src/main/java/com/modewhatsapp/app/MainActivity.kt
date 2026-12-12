@@ -1,6 +1,7 @@
 package com.modewhatsapp.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
