@@ -66,26 +66,26 @@ class MainActivity : Activity() {
     private fun showLogin() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(if (dark) Color.rgb(17,27,24) else Color.rgb(247,249,247)) }
         panel.addView(TextView(this).apply { text = "Mode WhatsApp"; textSize = 28f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(green) })
-        panel.addView(TextView(this).apply { text = "Sign in with your email address"; textSize = 15f; setTextColor(if (dark) Color.WHITE else Color.DKGRAY); setPadding(0, dp(8), 0, dp(18)) })
+        panel.addView(TextView(this).apply { text = "Sign in with a 6-digit email OTP"; textSize = 15f; setTextColor(if (dark) Color.WHITE else Color.DKGRAY); setPadding(0, dp(8), 0, dp(18)) })
         val emailInput = EditText(this).apply { hint = "Your email address"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; setSingleLine(true) }
         panel.addView(emailInput, match())
-        val otp = EditText(this).apply { hint = "6-digit email verification code"; inputType = android.text.InputType.TYPE_CLASS_NUMBER; filters = arrayOf(android.text.InputFilter.LengthFilter(6)); setSingleLine(true); visibility = View.GONE }
+        val otp = EditText(this).apply { hint = "Enter 6-digit email OTP"; inputType = android.text.InputType.TYPE_CLASS_NUMBER; filters = arrayOf(android.text.InputFilter.LengthFilter(6)); setSingleLine(true); visibility = View.GONE }
         panel.addView(otp, match())
-        val send = Button(this).apply { text = "Send sign-in link" }
-        val verify = Button(this).apply { text = "Verify and sign in"; visibility = View.GONE }
+        val send = Button(this).apply { text = "Send 6-digit OTP" }
+        val verify = Button(this).apply { text = "Verify OTP and sign in"; visibility = View.GONE }
         panel.addView(send, match()); panel.addView(verify, match())
-        val status = TextView(this).apply { text = "A sign-in link will be sent to your email. Open it on this phone to sign in."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
+        val status = TextView(this).apply { text = "A 6-digit verification code will be sent to your email. Enter it here to sign in."; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, dp(16), 0, 0) }
         panel.addView(status, match())
         send.setOnClickListener {
             val address = emailInput.text.toString().trim().lowercase()
             if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) { emailInput.error = "Enter a valid email address"; return@setOnClickListener }
-            pendingEmail = address; send.isEnabled = false; status.text = "Sending sign-in email…"
+            pendingEmail = address; send.isEnabled = false; status.text = "Sending 6-digit OTP…"
             Thread {
-                val result = apiRequest("/auth/v1/otp?redirect_to=" + Uri.encode("modewhatsapp://login-callback"), "POST", JSONObject().put("email", address).put("create_user", true).toString(), null)
+                val result = apiRequest("/auth/v1/otp", "POST", JSONObject().put("email", address).put("create_user", true).toString(), null)
                 runOnUiThread {
                     send.isEnabled = true
-                    if (result.first in 200..299) { otp.visibility = View.GONE; verify.visibility = View.GONE; send.text = "Resend sign-in link"; status.text = "Email sent. Open the message on this phone and tap Sign in. The link should return to Mode WhatsApp." }
-                    else status.text = "Could not send sign-in link: ${result.second}"
+                    if (result.first in 200..299) { otp.visibility = View.VISIBLE; verify.visibility = View.VISIBLE; send.text = "Resend OTP"; status.text = "6-digit OTP sent to $address. Check Inbox or Spam, enter the code, then tap Verify OTP." }
+                    else status.text = "Could not send OTP: ${result.second}"
                 }
             }.start()
         }
@@ -105,7 +105,7 @@ class MainActivity : Activity() {
                             Thread { apiRequest("/rest/v1/profiles?on_conflict=id", "POST", JSONArray().put(JSONObject().put("id", id).put("email", pendingEmail).put("display_name", "" )).toString(), token, "resolution=merge-duplicates,return=minimal") }.start()
                             showHome()
                         } else status.text = "Sign-in response was incomplete."
-                    } else status.text = "Code verification failed: ${result.second}"
+                    } else status.text = "OTP verification failed: ${result.second}"
                 }
             }.start()
         }
