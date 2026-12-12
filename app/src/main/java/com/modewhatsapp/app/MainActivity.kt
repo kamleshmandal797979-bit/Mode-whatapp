@@ -196,7 +196,25 @@ class MainActivity : Activity() {
     private fun showNewChat() {
         val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
         body.removeAllViews()
-        section("New internal chat", fg)
+        section("Send to real WhatsApp", fg)
+        val phoneField = edit("WhatsApp number with country code (e.g. 919876543210)", false)
+        phoneField.inputType = android.text.InputType.TYPE_CLASS_PHONE
+        val messageField = edit("Write your WhatsApp message", true)
+        action("Continue in WhatsApp") {
+            val number = phoneField.text.toString().filter { it.isDigit() }
+            if (number.length !in 8..15) {
+                phoneField.error = "Enter a valid number with country code"
+                return@action
+            }
+            val message = messageField.text.toString().trim()
+            try {
+                openWhatsApp(number, message)
+            } catch (_: Exception) {
+                toast("WhatsApp is not installed. Install WhatsApp and try again.")
+            }
+        }
+        note("This opens the official WhatsApp chat for the number. Review and tap Send inside WhatsApp.", fg)
+        section("New Mode WhatsApp chat", fg)
         val emailField = edit("Registered email address", false)
         action("Find user and create chat") {
             val number = emailField.text.toString().trim().lowercase()
