@@ -187,14 +187,14 @@ class MainActivity : Activity() {
         val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
         body.removeAllViews()
         section("New internal chat", fg)
-        val phone = edit("Registered phone with country code, e.g. +919876543210", false)
+        val phone = edit("Registered email address", false)
         action("Find user and create chat") {
-            val number = phone.text.toString().trim().replace(" ", "")
-            if (!number.matches(Regex("^\\\\+[1-9][0-9]{7,14}$"))) { phone.error = "Enter number with country code"; return@action }
+            val number = phone.text.toString().trim().lowercase()
+            if (!android.util.Patterns.EMAIL_ADDRESS.matcher(number).matches()) { phone.error = "Enter a valid email address"; return@action }
             actionLoading(true)
             Thread {
                 val encoded = java.net.URLEncoder.encode(number, "UTF-8")
-                val found = apiRequest("/rest/v1/profiles?phone=eq.$encoded&select=id,display_name,phone&limit=1", "GET", null, accessToken)
+                val found = apiRequest("/rest/v1/profiles?email=eq.$encoded&select=id,display_name,email&limit=1", "GET", null, accessToken)
                 var resultMessage = ""
                 var conversationId: String? = null
                 var peerName = number
@@ -203,7 +203,7 @@ class MainActivity : Activity() {
                 } else {
                     val rows = try { JSONArray(found.second) } catch (_: Exception) { JSONArray() }
                     if (rows.length() == 0) {
-                        resultMessage = "This number is not registered in Mode WhatsApp yet."
+                        resultMessage = "This email is not registered in Mode WhatsApp yet."
                     } else {
                         val peer = rows.getJSONObject(0)
                         val peerId = peer.optString("id")
