@@ -56,59 +56,78 @@ create policy "Users update own profile"
 on public.profiles for update to authenticated
 using (id = auth.uid()) with check (id = auth.uid());
 
+-- Security-definer helpers avoid recursive RLS checks on conversation_members.
+create or replace function public.is_conversation_member(target_conversation uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.conversation_members cm
+    where cm.conversation_id = target_conversation
+      and cm.user_id = (select auth.uid())
+  );
+$$;
+
+create or replace function public.is_conversation_creator(target_conversation uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.conversations c
+    where c.id = target_conversation
+      and c.created_by = (select auth.uid())
+  );
+$$;
+
+revoke all on function public.is_conversation_member(uuid) from public;
+revoke all on function public.is_conversation_creator(uuid) from public;
+grant execute on function public.is_conversation_member(uuid) to authenticated;
+grant execute on function public.is_conversation_creator(uuid) to authenticated;
+
 drop policy if exists "Members read conversations" on public.conversations;
 create policy "Members read conversations"
 on public.conversations for select to authenticated
-using (exists (
-  select 1 from public.conversation_members cm
-  where cm.conversation_id = conversations.id and cm.user_id = auth.uid()
-));
+using (public.is_conversation_member(id));
 
 drop policy if exists "Signed-in users create conversations" on public.conversations;
 create policy "Signed-in users create conversations"
 on public.conversations for insert to authenticated
-with check (created_by = auth.uid());
+with check (created_by = (select auth.uid()));
 
 drop policy if exists "Members read membership" on public.conversation_members;
 create policy "Members read membership"
 on public.conversation_members for select to authenticated
-using (exists (
-  select 1 from public.conversation_members mine
-  where mine.conversation_id = conversation_members.conversation_id and mine.user_id = auth.uid()
-));
+using (public.is_conversation_member(conversation_id));
 
 drop policy if exists "Creator adds conversation members" on public.conversation_members;
 create policy "Creator adds conversation members"
 on public.conversation_members for insert to authenticated
-with check (exists (
-  select 1 from public.conversations c
-  where c.id = conversation_members.conversation_id and c.created_by = auth.uid()
-));
+with check (public.is_conversation_creator(conversation_id));
 
 drop policy if exists "Members read messages" on public.messages;
 create policy "Members read messages"
 on public.messages for select to authenticated
-using (exists (
-  select 1 from public.conversation_members cm
-  where cm.conversation_id = messages.conversation_id and cm.user_id = auth.uid()
-));
+using (public.is_conversation_member(conversation_id));
 
 drop policy if exists "Members send messages as themselves" on public.messages;
 create policy "Members send messages as themselves"
 on public.messages for insert to authenticated
 with check (
-  sender_id = auth.uid()
-  and exists (
-    select 1 from public.conversation_members cm
-    where cm.conversation_id = conversation_id and cm.user_id = auth.uid()
-  )
+  sender_id = (select auth.uid())
+  and public.is_conversation_member(conversation_id)
 );
 
 drop policy if exists "Senders edit own messages" on public.messages;
 create policy "Senders edit own messages"
 on public.messages for update to authenticated
-using (sender_id = auth.uid())
-with check (sender_id = auth.uid());
+using (sender_id = (select auth.uid()) and public.is_conversation_member(conversation_id))
+with check (sender_id = (select auth.uid()) and public.is_conversation_member(conversation_id));
 
 -- Add messages to Supabase Realtime publication for live chat updates.
 do $$
