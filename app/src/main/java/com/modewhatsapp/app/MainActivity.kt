@@ -144,49 +144,179 @@ class MainActivity : Activity() {
     }
 
     private fun showChats(fg: Int) {
-        section("Recent chats", fg)
-        val chats = readChats()
-        if (chats.length() == 0) {
-            empty("No chats saved yet", "Start a chat by entering a phone number. Messages are sent in the official WhatsApp app.", fg)
-        } else {
-            for (i in chats.length() - 1 downTo 0) {
-                val item = chats.optJSONObject(i) ?: continue
-                val number = item.optString("phone")
-                val preview = item.optString("message")
-                val row = TextView(this).apply {
-                    text = "●   $number\n      $preview"; textSize = 15f; setTextColor(fg)
-                    setPadding(dp(8), dp(14), dp(8), dp(14))
-                    setOnClickListener { openWhatsApp(number, preview) }
-                }
-                body.addView(row, match())
-                body.addView(View(this).apply { setBackgroundColor(if (dark) Color.DKGRAY else 0xFFE5EAE7.toInt()) }, LinearLayout.LayoutParams(-1, dp(1)))
+        section("Your chats", fg)
+        val loading = TextView(this).apply { text = "Loading conversations…"; setTextColor(fg); setPadding(0, dp(20), 0, dp(20)) }
+        body.addView(loading, match())
+        Thread {
+            val memberships = apiRequest("/rest/v1/conversation_members?user_id=eq.\${userId}&select=conversation_id", "GET", null, accessToken)
+            val ids = JSONArray(memberships.second)
+            val uniqueIds = (0 until ids.length()).mapNotNull { ids.optJSONObject(it)?.optString("conversation_id")?.takeIf { id -> id.isNotBlank() } }.distinct()
+            val conversations = if (uniqueIds.isEmpty()) JSONArray() else {
+                val idFilter = uniqueIds.joinToString(",")
+                val result = apiRequest("/rest/v1/conversations?id=in.($idFilter)&select=id,title,is_group,created_at", "GET", null, accessToken)
+                try { JSONArray(result.second) } catch (_: Exception) { JSONArray() }
             }
-        }
-        action("＋  Start new chat") { showNewChat() }
-        note("Chats open in official WhatsApp. This app does not read WhatsApp conversations.", fg)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                body.removeView(loading)
+                if (memberships.first !in 200..299) {
+                    empty("Could not load chats", memberships.second, fg)
+                } else if (conversations.length() == 0) {
+                    empty("No chats yet", "Tap New chat to find someone by their registered phone number.", fg)
+                } else {
+                    for (i in 0 until conversations.length()) {
+                        val item = conversations.optJSONObject(i) ?: continue
+                        val id = item.optString("id")
+                        val title = item.optString("title").ifBlank { "Conversation" }
+                        val row = TextView(this).apply {
+                            text = "●   $title\n      Tap to open conversation"
+                            textSize = 16f; setTextColor(fg); setPadding(dp(8), dp(16), dp(8), dp(16))
+                            setOnClickListener { openThread(id, title) }
+                        }
+                        body.addView(row, match())
+                        body.addView(View(this).apply { setBackgroundColor(if (dark) Color.DKGRAY else 0xFFE5EAE7.toInt()) }, LinearLayout.LayoutParams(-1, dp(1)))
+                    }
+                }
+                action("＋  New internal chat") { showNewChat() }
+                note("Messages in this section belong to Mode WhatsApp, not the official WhatsApp app.", fg)
+            }
+        }.start()
     }
 
     private fun showNewChat() {
         val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
         body.removeAllViews()
-        section("Start a chat", fg)
-        val phone = edit("Country code + number (example: 919876543210)", false)
-        val message = edit("Write your message", true)
-        action("Open chat in WhatsApp") {
-            val n = phone.text.toString().filter { it.isDigit() }
-            if (n.length !in 8..15) { phone.error = "Enter a valid number with country code"; return@action }
-            val m = message.text.toString().trim()
-            saveChat(n, m)
-            openWhatsApp(n, m)
-        }
-        action("Share message with another app") {
-            val m = message.text.toString().trim()
-            if (m.isEmpty()) { message.error = "Write a message first"; return@action }
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"; putExtra(Intent.EXTRA_TEXT, m)
-            }, "Share message"))
+        section("New internal chat", fg)
+        val phone = edit("Registered phone with country code, e.g. +919876543210", false)
+        action("Find user and create chat") {
+            val number = phone.text.toString().trim().replace(" ", "")
+            if (!number.matches(Regex("^\\\\+[1-9][0-9]{7,14}$"))) { phone.error = "Enter number with country code"; return@action }
+            actionLoading(true)
+            Thread {
+                val encoded = java.net.URLEncoder.encode(number, "UTF-8")
+                val found = apiRequest("/rest/v1/profiles?phone=eq.$encoded&select=id,display_name,phone&limit=1", "GET", null, accessToken)
+                var resultMessage = ""
+                var conversationId: String? = null
+                var peerName = number
+                if (found.first !in 200..299) {
+                    resultMessage = "User lookup failed: \${found.second}"
+                } else {
+                    val rows = try { JSONArray(found.second) } catch (_: Exception) { JSONArray() }
+                    if (rows.length() == 0) {
+                        resultMessage = "This number is not registered in Mode WhatsApp yet."
+                    } else {
+                        val peer = rows.getJSONObject(0)
+                        val peerId = peer.optString("id")
+                        peerName = peer.optString("display_name").ifBlank { number }
+                        if (peerId == userId) {
+                            resultMessage = "You cannot start a chat with your own number."
+                        } else {
+                            val created = apiRequest("/rest/v1/conversations", "POST",
+                                JSONArray().put(JSONObject().put("created_by", userId).put("title", peerName).put("is_group", false)).toString(),
+                                accessToken, "return=representation")
+                            if (created.first !in 200..299) {
+                                resultMessage = "Could not create conversation: \${created.second}"
+                            } else {
+                                val convRows = JSONArray(created.second)
+                                conversationId = convRows.optJSONObject(0)?.optString("id")
+                                if (!conversationId.isNullOrBlank()) {
+                                    val members = JSONArray()
+                                        .put(JSONObject().put("conversation_id", conversationId).put("user_id", userId))
+                                        .put(JSONObject().put("conversation_id", conversationId).put("user_id", peerId))
+                                    val added = apiRequest("/rest/v1/conversation_members", "POST", members.toString(), accessToken, "return=minimal")
+                                    if (added.first !in 200..299) {
+                                        resultMessage = "Conversation created, but adding members failed: \${added.second}"
+                                        conversationId = null
+                                    }
+                                } else resultMessage = "Conversation response was incomplete."
+                            }
+                        }
+                    }
+                }
+                val finalId = conversationId
+                runOnUiThread {
+                    actionLoading(false)
+                    if (finalId != null) openThread(finalId, peerName) else {
+                        toast(resultMessage)
+                        showNewChat()
+                    }
+                }
+            }.start()
         }
         action("Back to chats") { tab = "Chats"; showHome() }
+        note("Both people must register in this app using their own phone numbers.", fg)
+    }
+
+    private fun actionLoading(loading: Boolean) {
+        for (i in 0 until body.childCount) {
+            val child = body.getChildAt(i)
+            if (child is Button) child.isEnabled = !loading
+        }
+    }
+
+    private fun openThread(conversationId: String, title: String) {
+        body.removeAllViews()
+        val fg = if (dark) Color.WHITE else Color.rgb(25,45,40)
+        section(title, fg)
+        val messagesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(messagesBox, match())
+        val input = EditText(this).apply {
+            hint = "Write a message"; textSize = 15f; setTextColor(fg)
+            setHintTextColor(Color.GRAY); minLines = 1; maxLines = 4
+        }
+        body.addView(input, match())
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val send = Button(this).apply { text = "Send" }
+        val refresh = Button(this).apply { text = "Refresh" }
+        controls.addView(send, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(refresh, LinearLayout.LayoutParams(0, -2, 1f))
+        body.addView(controls, match())
+        action("Back to chats") { tab = "Chats"; showHome() }
+
+        fun loadMessages() {
+            send.isEnabled = false
+            Thread {
+                val result = apiRequest("/rest/v1/messages?conversation_id=eq.$conversationId&select=id,sender_id,body,created_at&order=created_at.asc&limit=200", "GET", null, accessToken)
+                val rows = try { JSONArray(result.second) } catch (_: Exception) { JSONArray() }
+                runOnUiThread {
+                    if (result.first !in 200..299) {
+                        toast("Messages could not load: \${result.second}")
+                    } else {
+                        messagesBox.removeAllViews()
+                        if (rows.length() == 0) {
+                            messagesBox.addView(TextView(this).apply { text = "No messages yet. Say hello!"; setTextColor(fg); setPadding(0, dp(12), 0, dp(12)) })
+                        }
+                        for (i in 0 until rows.length()) {
+                            val msg = rows.optJSONObject(i) ?: continue
+                            val mine = msg.optString("sender_id") == userId
+                            messagesBox.addView(TextView(this).apply {
+                                text = (if (mine) "You: " else "$title: ") + msg.optString("body")
+                                textSize = 15f; setTextColor(fg)
+                                gravity = if (mine) Gravity.END else Gravity.START
+                                setPadding(dp(10), dp(8), dp(10), dp(8))
+                            }, match())
+                        }
+                    }
+                    send.isEnabled = true
+                }
+            }.start()
+        }
+        send.setOnClickListener {
+            val message = input.text.toString().trim()
+            if (message.isEmpty()) { input.error = "Write a message"; return@setOnClickListener }
+            send.isEnabled = false
+            Thread {
+                val payload = JSONArray().put(JSONObject().put("conversation_id", conversationId).put("sender_id", userId).put("body", message))
+                val result = apiRequest("/rest/v1/messages", "POST", payload.toString(), accessToken, "return=minimal")
+                runOnUiThread {
+                    send.isEnabled = true
+                    if (result.first in 200..299) { input.text.clear(); loadMessages() }
+                    else toast("Message not sent: \${result.second}")
+                }
+            }.start()
+        }
+        refresh.setOnClickListener { loadMessages() }
+        loadMessages()
     }
 
     private fun showStatus(fg: Int) {
